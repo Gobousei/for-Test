@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>リソソーム画像 SSIM比較</title>
+
+<script src="https://cdn.jsdelivr.net/npm/ssim.js/dist/ssim.web.js"></script>
+
+<style>
+body{
+    font-family:Arial,sans-serif;
+    margin:30px;
+}
+
+.container{
+    display:flex;
+    gap:20px;
+}
+
+canvas{
+    border:1px solid black;
+}
+
+#result{
+    margin-top:20px;
+    font-size:22px;
+    font-weight:bold;
+}
+
+button{
+    margin-top:20px;
+    padding:10px 20px;
+}
+</style>
+</head>
+
+<body>
+
+<h2>タイムラプス画像 SSIM解析</h2>
+
+<input type="file" id="img1" accept="image/*">
+<input type="file" id="img2" accept="image/*">
+
+<br><br>
+
+<div class="container">
+<canvas id="canvas1"></canvas>
+<canvas id="canvas2"></canvas>
+</div>
+
+<button onclick="calculateSSIM()">SSIMを計算</button>
+
+<div id="result"></div>
+
+<script>
+
+async function loadImage(file, canvas){
+
+    return new Promise(resolve=>{
+
+        const img=new Image();
+
+        img.onload=function(){
+
+            canvas.width=img.width;
+            canvas.height=img.height;
+
+            const ctx=canvas.getContext("2d");
+            ctx.drawImage(img,0,0);
+
+            resolve();
+
+        }
+
+        img.src=URL.createObjectURL(file);
+
+    });
+
+}
+
+async function calculateSSIM(){
+
+    const file1=document.getElementById("img1").files[0];
+    const file2=document.getElementById("img2").files[0];
+
+    if(!file1 || !file2){
+
+        alert("画像を2枚選択してください");
+        return;
+
+    }
+
+    const canvas1=document.getElementById("canvas1");
+    const canvas2=document.getElementById("canvas2");
+
+    await loadImage(file1,canvas1);
+    await loadImage(file2,canvas2);
+
+    if(canvas1.width!=canvas2.width ||
+       canvas1.height!=canvas2.height){
+
+        alert("画像サイズが異なります");
+        return;
+
+    }
+
+    const ctx1=canvas1.getContext("2d");
+    const ctx2=canvas2.getContext("2d");
+
+    const imgData1=ctx1.getImageData(
+        0,0,canvas1.width,canvas1.height);
+
+    const imgData2=ctx2.getImageData(
+        0,0,canvas2.width,canvas2.height);
+
+    const result=ssim(
+        imgData1,
+        imgData2
+    );
+
+    document.getElementById("result").innerHTML=
+        "SSIM = "+result.mssim.toFixed(4);
+
+}
+
+</script>
+
+</body>
+</html>
