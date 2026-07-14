@@ -1,128 +1,265 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="UTF-8">
-<title>リソソーム画像 SSIM比較</title>
-
-<script src="https://cdn.jsdelivr.net/npm/ssim.js/dist/ssim.web.js"></script>
-
-<style>
-body{
-    font-family:Arial,sans-serif;
-    margin:30px;
-}
-
-.container{
-    display:flex;
-    gap:20px;
-}
-
-canvas{
-    border:1px solid black;
-}
-
-#result{
-    margin-top:20px;
-    font-size:22px;
-    font-weight:bold;
-}
-
-button{
-    margin-top:20px;
-    padding:10px 20px;
-}
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>リソソーム移動解析ツール（画像一致率計算）</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #f5f7fa;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #fff;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+            margin-bottom: 30px;
+        }
+        .upload-section {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+            margin-bottom: 20px;
+        }
+        .upload-box {
+            border: 2px dashed #bdc3c7;
+            padding: 20px;
+            text-align: center;
+            border-radius: 6px;
+            background: #fafafa;
+        }
+        .upload-box input {
+            margin-top: 10px;
+        }
+        .controls {
+            text-align: center;
+            margin: 20px 0;
+        }
+        button {
+            background-color: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+        button:hover {
+            background-color: #2980b9;
+        }
+        .results-section {
+            margin-top: 30px;
+            display: none;
+        }
+        .metrics {
+            background: #ecf0f1;
+            padding: 15px;
+            border-radius: 6px;
+            font-size: 18px;
+            text-align: center;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+        .viewer {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 15px;
+            text-align: center;
+        }
+        canvas, img {
+            max-width: 100%;
+            height: auto;
+            border: 1px solid #ddd;
+            background-color: #000; /* 蛍光顕微鏡画像を想定して背景黒 */
+            border-radius: 4px;
+        }
+        .canvas-title {
+            font-weight: bold;
+            margin-bottom: 8px;
+            color: #2c3e50;
+        }
+    </style>
 </head>
-
 <body>
 
-<h2>タイムラプス画像 SSIM解析</h2>
-
-<input type="file" id="img1" accept="image/*">
-<input type="file" id="img2" accept="image/*">
-
-<br><br>
-
 <div class="container">
-<canvas id="canvas1"></canvas>
-<canvas id="canvas2"></canvas>
+    <h1>リソソーム移動解析ツール</h1>
+    <p style="text-align: center; color: #7f8c8d;">2枚の連続した顕微鏡画像を比較し、リソソームの位置変化（不一致度）を可視化・数値化します。</p>
+    
+    <div class="upload-section">
+        <div class="upload-box">
+            <div class="canvas-title">画像 1 (基準画像 / Before)</div>
+            <input type="file" id="imageInput1" accept="image/*">
+        </div>
+        <div class="upload-box">
+            <div class="canvas-title">画像 2 (比較画像 / After)</div>
+            <input type="file" id="imageInput2" accept="image/*">
+        </div>
+    </div>
+
+    <div class="controls">
+        <button id="compareBtn">画像を比較・解析</button>
+    </div>
+
+    <div class="results-section" id="resultsSection">
+        <div class="metrics">
+            ピクセル一致率: <span id="similarityScore" style="color: #e74c3c; font-size: 24px;">0.00</span> % 
+            <span style="font-size: 14px; color:#555; font-weight: normal; margin-left: 10px;">
+                (※値が低いほどリソソームの移動・変化が大きいです)
+            </span>
+        </div>
+
+        <div class="viewer">
+            <div>
+                <div class="canvas-title">画像 1</div>
+                <canvas id="canvas1"></canvas>
+            </div>
+            <div>
+                <div class="canvas-title">画像 2</div>
+                <canvas id="canvas2"></canvas>
+            </div>
+            <div>
+                <div class="canvas-title">変化・移動の差分 (赤色表示)</div>
+                <canvas id="canvasDiff"></canvas>
+            </div>
+        </div>
+    </div>
 </div>
 
-<button onclick="calculateSSIM()">SSIMを計算</button>
-
-<div id="result"></div>
-
 <script>
+    const imageInput1 = document.getElementById('imageInput1');
+    const imageInput2 = document.getElementById('imageInput2');
+    const compareBtn = document.getElementById('compareBtn');
+    const resultsSection = document.getElementById('resultsSection');
+    const similarityScore = document.getElementById('similarityScore');
 
-async function loadImage(file, canvas){
+    const canvas1 = document.getElementById('canvas1');
+    const canvas2 = document.getElementById('canvas2');
+    const canvasDiff = document.getElementById('canvasDiff');
 
-    return new Promise(resolve=>{
+    const ctx1 = canvas1.getContext('2d');
+    const ctx2 = canvas2.getContext('2d');
+    const ctxDiff = canvasDiff.getContext('2d');
 
-        const img=new Image();
+    let img1 = new Image();
+    let img2 = new Image();
+    let img1Loaded = false;
+    let img2Loaded = false;
 
-        img.onload=function(){
-
-            canvas.width=img.width;
-            canvas.height=img.height;
-
-            const ctx=canvas.getContext("2d");
-            ctx.drawImage(img,0,0);
-
-            resolve();
-
+    // 画像読み込み処理
+    imageInput1.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                img1.onload = () => { img1Loaded = true; };
+                img1.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
         }
-
-        img.src=URL.createObjectURL(file);
-
     });
 
-}
+    imageInput2.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) {
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                img2.onload = () => { img2Loaded = true; };
+                img2.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+    });
 
-async function calculateSSIM(){
+    // 解析ボタンクリック
+    compareBtn.addEventListener('click', () => {
+        if (!img1Loaded || !img2Loaded) {
+            alert('両方の画像をアップロードしてください。');
+            return;
+        }
 
-    const file1=document.getElementById("img1").files[0];
-    const file2=document.getElementById("img2").files[0];
+        // 比較のために画像サイズを統一（画像1に合わせる）
+        const width = img1.naturalWidth;
+        const height = img1.naturalHeight;
 
-    if(!file1 || !file2){
+        canvas1.width = width;
+        canvas1.height = height;
+        canvas2.width = width;
+        canvas2.height = height;
+        canvasDiff.width = width;
+        canvasDiff.height = height;
 
-        alert("画像を2枚選択してください");
-        return;
+        // 描画
+        ctx1.drawImage(img1, 0, 0, width, height);
+        ctx2.drawImage(img2, 0, 0, width, height);
 
-    }
+        // ピクセルデータの取得
+        const imgData1 = ctx1.getImageData(0, 0, width, height);
+        const imgData2 = ctx2.getImageData(0, 0, width, height);
+        const imgDataDiff = ctxDiff.createImageData(width, height);
 
-    const canvas1=document.getElementById("canvas1");
-    const canvas2=document.getElementById("canvas2");
+        const d1 = imgData1.data;
+        const d2 = imgData2.data;
+        const dDiff = imgDataDiff.data;
 
-    await loadImage(file1,canvas1);
-    await loadImage(file2,canvas2);
+        let totalSquaredError = 0;
+        const totalPixels = width * height;
 
-    if(canvas1.width!=canvas2.width ||
-       canvas1.height!=canvas2.height){
+        for (let i = 0; i < d1.length; i += 4) {
+            const r1 = d1[i], g1 = d1[i+1], b1 = d1[i+2];
+            const r2 = d2[i], g2 = d2[i+1], b2 = d2[i+2];
 
-        alert("画像サイズが異なります");
-        return;
+            // 輝度（明るさ）の簡易計算 (グレースケール変換)
+            const v1 = 0.299 * r1 + 0.587 * g1 + 0.114 * b1;
+            const v2 = 0.299 * r2 + 0.587 * g2 + 0.114 * b2;
 
-    }
+            // 差分の絶対値
+            const diff = Math.abs(v1 - v2);
+            totalSquaredError += diff * diff;
 
-    const ctx1=canvas1.getContext("2d");
-    const ctx2=canvas2.getContext("2d");
+            // 差分画像の生成: 
+            // 元画像2をベースに、輝度変化が大きい部分を「赤色」でハイライト
+            const threshold = 30; // 差分として検知する輝度しきい値
+            if (diff > threshold) {
+                dDiff[i]   = 255;  // R
+                dDiff[i+1] = 0;    // G
+                dDiff[i+2] = 0;    // B
+                dDiff[i+3] = 255;  // A (不透明)
+            } else {
+                // 変化がない部分は元の画像(グレースケール)を表示
+                dDiff[i]   = v2;
+                dDiff[i+1] = v2;
+                dDiff[i+2] = v2;
+                dDiff[i+3] = 255;
+            }
+        }
 
-    const imgData1=ctx1.getImageData(
-        0,0,canvas1.width,canvas1.height);
+        // 平均二乗誤差 (MSE) の算出
+        const mse = totalSquaredError / totalPixels;
+        
+        // ピクセル最大差(255)を基準とした一致率(%)の算出
+        // MSEが0なら完全一致(100%)、大きいほど低くなる
+        const maxMse = 255 * 255;
+        const similarity = (1 - (mse / maxMse)) * 100;
 
-    const imgData2=ctx2.getImageData(
-        0,0,canvas2.width,canvas2.height);
+        // 差分画像の描画
+        ctxDiff.putImageData(imgDataDiff, 0, 0);
 
-    const result=ssim(
-        imgData1,
-        imgData2
-    );
-
-    document.getElementById("result").innerHTML=
-        "SSIM = "+result.mssim.toFixed(4);
-
-}
-
+        // 結果表示
+        similarityScore.textContent = similarity.toFixed(2);
+        resultsSection.style.display = 'block';
+    });
 </script>
 
 </body>
